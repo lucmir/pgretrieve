@@ -20,6 +20,15 @@ function heading(text: string) {
   console.log(`\n=== ${text} ===\n`);
 }
 
+/** The sidecar: the hash detects changed text, tsv is what keyword search will match. */
+async function showSidecar() {
+  const { rows } = await pool.query(
+    `select source_id::int as id, left(text_hash, 8) as hash, left(tsv::text, 70) as tsv
+     from pgretrieve.help_articles order by source_id`,
+  );
+  console.table(rows);
+}
+
 try {
   heading("1. Seed: public.help_articles (your existing table)");
   await seed(pool);
@@ -39,6 +48,24 @@ try {
   console.table(columns.rows);
   const count = await pool.query("select count(*)::int as rows from pgretrieve.help_articles");
   console.log(`pgretrieve.help_articles has ${count.rows[0].rows} rows. sync() will fill it (next step).`);
+
+  heading("4. sync(): keyword data for every row");
+  console.log(await search.sync());
+  await showSidecar();
+
+  heading("5. Edit, insert and delete with plain SQL, then sync() again");
+  await pool.query("update help_articles set category = 'plans' where id = 3");
+  console.log("update id 3: category only (not a text column, so no re-index)");
+  await pool.query("update help_articles set title = 'Cancelling your subscription' where id = 1");
+  console.log("update id 1: title changed");
+  await pool.query(
+    "insert into help_articles (title, body, category) values ('Invoices', 'Download past invoices from Settings → Billing.', 'billing')",
+  );
+  console.log("insert id 11");
+  await pool.query("delete from help_articles where id = 7");
+  console.log("delete id 7\n");
+  console.log(await search.sync(), "← only ids 1 and 11 re-indexed, id 7 removed");
+  await showSidecar();
 } finally {
   await pool.end();
 }
