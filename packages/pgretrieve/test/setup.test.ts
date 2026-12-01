@@ -1,49 +1,20 @@
 import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { type Embedder, pgretrieve } from "../src/index.js";
-import { createTestDb } from "./helpers/db.js";
+import { createDocsFixture, fakeEmbedder as embedder } from "./helpers/docs.js";
 
-const embedder: Embedder = {
-  model: "fake",
-  dimensions: 3,
-  embed: async (texts) => texts.map(() => [0, 0, 0]),
-};
-
-let db: Awaited<ReturnType<typeof createTestDb>>;
+let db: Awaited<ReturnType<typeof createDocsFixture>>;
 let pool: pg.Pool;
 let sidecar: string;
+let retriever: typeof db.retriever;
 
 beforeEach(async () => {
-  db = await createTestDb();
-  pool = db.pool;
-  sidecar = `pgretrieve."${db.schema}__docs"`;
-  await pool.query(`
-    create table ${db.schema}.docs (
-      id bigserial primary key,
-      title text not null,
-      content text not null,
-      category text
-    );
-    insert into ${db.schema}.docs (title, content, category) values
-      ('Terminating your subscription', 'Go to Settings, Billing and click End subscription.', 'billing'),
-      ('Cancellation fees', 'If you cancel before the end of an annual plan, a fee applies.', 'billing'),
-      ('Error E1043 when paying', 'E1043 means your card was declined.', 'payments');
-  `);
+  db = await createDocsFixture();
+  ({ pool, sidecar, retriever } = db);
 });
 
 afterEach(async () => {
   await db.cleanup();
 });
-
-function retriever(overrides: Partial<Parameters<typeof pgretrieve>[0]> = {}) {
-  return pgretrieve({
-    db: pool,
-    table: `${db.schema}.docs`,
-    textColumns: ["title", "content"],
-    embedder,
-    ...overrides,
-  });
-}
 
 describe("setup()", () => {
   test("creates an empty sidecar table in the pgretrieve schema", async () => {
